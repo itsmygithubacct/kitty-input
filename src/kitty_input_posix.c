@@ -277,6 +277,13 @@ void kittyin_terminal_emergency_restore(const kittyin_terminal *terminal)
         if (terminal->keyboard.keyboard_mode_pushed)
             (void)write(terminal->keyboard.output_fd, keyboard_pop,
                         sizeof keyboard_pop - 1u);
+        /* A process exiting from a fatal handler must not leave an input
+         * description it shares with its parent nonblocking.  fcntl is
+         * async-signal-safe; ordinary stop repeats this harmlessly. */
+        if (terminal->keyboard.has_saved_fd_flags &&
+            terminal->keyboard.input_fd >= 0)
+            (void)fcntl(terminal->keyboard.input_fd, F_SETFL,
+                        terminal->keyboard.saved_fd_flags);
     }
 }
 
