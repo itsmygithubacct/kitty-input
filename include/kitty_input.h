@@ -185,6 +185,9 @@ typedef struct kittyin_input {
     bool pixel_coordinates;
 } kittyin_input;
 
+/* Initialize at the final address. The parser refers to its embedded keyboard
+ * until explicitly rebound. Do not copy or relocate an initialized parser.
+ * An externally bound keyboard must outlive its binding. */
 void kittyin_input_init(kittyin_input *input);
 
 /* Advanced: bind the parser to a lifecycle owner's existing keyboard state. */
