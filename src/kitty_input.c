@@ -317,7 +317,27 @@ static void start_escape(kittyin_input *input)
 static void start_control_string(kittyin_input *input, bool osc)
 {
     input->sequence_length = 0u;
+    input->string_utf8_remaining = 0u;
     input->parser_state = (uint8_t)(osc ? PARSER_OSC : PARSER_STRING);
+}
+
+/* Inside a control string, bytes that continue a UTF-8 character are text:
+ * 0x9c there is a continuation byte, not the C1 string terminator. */
+static bool string_utf8_byte(uint8_t *remaining, unsigned char byte)
+{
+    if (*remaining != 0u) {
+        if (byte >= 0x80u && byte <= 0xbfu) {
+            --*remaining;
+            return true;
+        }
+        *remaining = 0u;
+        return false;
+    }
+    if (byte >= 0xc2u && byte <= 0xdfu) *remaining = 1u;
+    else if (byte >= 0xe0u && byte <= 0xefu) *remaining = 2u;
+    else if (byte >= 0xf0u && byte <= 0xf4u) *remaining = 3u;
+    else return false;
+    return true;
 }
 
 static void finish_control_string(kittyin_input *input)
@@ -408,7 +428,10 @@ void kittyin_input_feed(kittyin_input *input, const void *bytes,
                 input->sequence_length = 0u;
                 input->parser_state = (uint8_t)PARSER_GROUND;
             } else if (!append_sequence(input, byte)) {
-                input->parser_state = (uint8_t)PARSER_CSI_DISCARD;
+                /* An overflowing final ends the sequence here; discarding
+                 * would swallow the next key. */
+                input->parser_state = (uint8_t)(is_csi_final(byte) ?
+                    PARSER_GROUND : PARSER_CSI_DISCARD);
             } else if (is_csi_final(byte)) {
                 input->parser_state = (uint8_t)PARSER_GROUND;
                 handle_csi(input);
@@ -426,7 +449,9 @@ void kittyin_input_feed(kittyin_input *input, const void *bytes,
                 input->sequence_length = 0u;
                 input->parser_state = (uint8_t)PARSER_GROUND;
             } else if (!append_sequence(input, byte)) {
-                input->parser_state = (uint8_t)PARSER_SS3_DISCARD;
+                input->parser_state = (uint8_t)(
+                    byte >= 0x30u && byte <= 0x7eu ?
+                    PARSER_GROUND : PARSER_SS3_DISCARD);
             } else if (byte >= 0x30u && byte <= 0x7eu) {
                 feed_keyboard(input, input->sequence,
                               input->sequence_length);
@@ -436,6 +461,8 @@ void kittyin_input_feed(kittyin_input *input, const void *bytes,
             break;
 
         case PARSER_OSC:
+            if (string_utf8_byte(&input->string_utf8_remaining, byte))
+                break;
             if (byte == 0x07u || byte == 0x9cu ||
                 cancels_sequence(byte))
                 finish_control_string(input);
@@ -452,6 +479,8 @@ void kittyin_input_feed(kittyin_input *input, const void *bytes,
             break;
 
         case PARSER_STRING:
+            if (string_utf8_byte(&input->string_utf8_remaining, byte))
+                break;
             if (byte == 0x9cu || cancels_sequence(byte))
                 finish_control_string(input);
             else if (byte == 0x1bu)

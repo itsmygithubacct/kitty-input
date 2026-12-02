@@ -236,6 +236,7 @@ typedef struct kittykb_input {
     uint8_t parser_state;
     uint8_t string_kind;
     uint8_t utf8_remaining;
+    uint8_t string_utf8_remaining;
     uint8_t support;
     bool saw_primary_device_attributes;
     bool observed_explicit_release;

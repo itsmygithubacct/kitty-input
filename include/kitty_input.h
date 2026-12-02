@@ -181,6 +181,7 @@ typedef struct kittyin_input {
     size_t paste_length;
     size_t paste_match_length;
     uint8_t parser_state;
+    uint8_t string_utf8_remaining;
     bool pixel_coordinates;
 } kittyin_input;
 

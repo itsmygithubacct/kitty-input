@@ -660,7 +660,33 @@ start_control_string(kittykb_input *input, enum string_kind kind)
 {
     input->parser_state = (uint8_t)PARSER_STRING;
     input->string_kind = (uint8_t)kind;
+    input->string_utf8_remaining = 0u;
     input->sequence_length = 0u;
+}
+
+/* Inside a control string, bytes that continue a UTF-8 character are text:
+ * 0x9c there is a continuation byte, not the C1 string terminator. */
+static bool
+string_utf8_byte(uint8_t *remaining, unsigned char byte)
+{
+    if (*remaining != 0u) {
+        if (byte >= 0x80u && byte <= 0xbfu) {
+            --*remaining;
+            return true;
+        }
+        *remaining = 0u;
+        return false;
+    }
+    if (byte >= 0xc2u && byte <= 0xdfu) {
+        *remaining = 1u;
+    } else if (byte >= 0xe0u && byte <= 0xefu) {
+        *remaining = 2u;
+    } else if (byte >= 0xf0u && byte <= 0xf4u) {
+        *remaining = 3u;
+    } else {
+        return false;
+    }
+    return true;
 }
 
 static void
@@ -827,6 +853,9 @@ feed_byte(kittykb_input *input, unsigned char byte)
         break;
 
     case PARSER_STRING:
+        if (string_utf8_byte(&input->string_utf8_remaining, byte)) {
+            break;
+        }
         if (byte == 0x1bu) {
             input->parser_state = (uint8_t)PARSER_STRING_ESCAPE;
         } else if (byte == 0x9cu || cancels_sequence(byte) ||

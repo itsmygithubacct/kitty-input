@@ -275,6 +275,27 @@ test_responses_and_control_strings_are_filtered(void)
 }
 
 static bool
+test_utf8_in_control_string_is_not_a_terminator(void)
+{
+    /* U+011C is C4 9C: its continuation byte is not a C1 ST. */
+    static const unsigned char bytes[] = {
+        0x1bu, ']', 'l', 0xc4u, 0x9cu, 'x', 'y', 0x1bu, '\\',
+        0x1bu, 'P', 0xe2u, 0x82u, 0x9cu, 'z', 0x9cu,
+        'q'
+    };
+    kittykb_input input;
+    kittykb_event event;
+
+    kittykb_input_init(&input);
+    kittykb_input_feed(&input, bytes, sizeof(bytes));
+    CHECK(next_event(&input, &event));
+    CHECK(event.key == (uint32_t)'q');
+    CHECK(!kittykb_input_next(&input, &event));
+    CHECK(kittykb_input_get_stats(&input)->ignored_sequences == 2u);
+    return true;
+}
+
+static bool
 test_control_string_terminators_are_isolated(void)
 {
     static const unsigned char bytes[] = {
@@ -633,6 +654,7 @@ main(void)
         {"legacy UTF-8, Alt, and Escape", test_legacy_utf8_alt_and_escape},
         {"terminal responses are filtered", test_responses_and_control_strings_are_filtered},
         {"control-string terminators", test_control_string_terminators_are_isolated},
+        {"UTF-8 inside control strings", test_utf8_in_control_string_is_not_a_terminator},
         {"capability detection order", test_capability_detection_order},
         {"base-layout held alias", test_base_layout_held_alias},
         {"insufficient flags reject held state", test_insufficient_flags_never_claim_held_state},

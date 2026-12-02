@@ -296,6 +296,60 @@ static bool test_control_string_isolation_and_resynchronization(void)
     return true;
 }
 
+static bool test_response_boundaries_recover(void)
+{
+    /* U+011C is C4 9C: its continuation byte is not a C1 ST. */
+    static const unsigned char title[] = {
+        0x1bu, ']', 'l', 0xc4u, 0x9cu, 'x', 'y', 0x1bu, '\\',
+        0x1bu, 'P', 0xe2u, 0x82u, 0x9cu, 'z', 0x9cu,
+        'q'
+    };
+    kittyin_input input;
+    kittyin_event event;
+    char digits[KITTYIN_SEQUENCE_CAPACITY + 4u];
+    size_t extra;
+
+    kittyin_input_init(&input);
+    kittyin_input_feed(&input, title, sizeof title);
+    CHECK(next_event(&input, &event, KITTYIN_EVENT_KEY));
+    CHECK(event.data.key.key == (uint32_t)'q');
+    CHECK(!kittyin_input_next(&input, &event));
+    CHECK(kittyin_input_get_stats(&input)->ignored_sequences == 2u);
+
+    kittyin_input_init(&input);
+    feed_fragmented(&input, title, sizeof title);
+    CHECK(next_event(&input, &event, KITTYIN_EVENT_KEY));
+    CHECK(event.data.key.key == (uint32_t)'q');
+    CHECK(!kittyin_input_next(&input, &event));
+
+    /* Overlength CSI and SS3 whose final lands just before, on and just
+     * after the buffer's end: the key that follows survives each time. */
+    (void)memset(digits, '1', sizeof digits);
+    for (extra = 0u; extra < 3u; ++extra) {
+        const size_t params = KITTYIN_SEQUENCE_CAPACITY - 3u + extra;
+
+        kittyin_input_init(&input);
+        kittyin_input_feed(&input, "\x1b[", 2u);
+        kittyin_input_feed(&input, digits, params);
+        kittyin_input_feed(&input, "~q", 2u);
+        CHECK(next_event(&input, &event, KITTYIN_EVENT_KEY));
+        CHECK(event.data.key.key == (uint32_t)'q');
+        CHECK(!kittyin_input_next(&input, &event));
+
+        if (extra == 0u) continue;  /* that SS3 fits and is decoded */
+        kittyin_input_init(&input);
+        kittyin_input_feed(&input, "\x1bO", 2u);
+        (void)memset(digits, ' ', params);
+        kittyin_input_feed(&input, digits, params);
+        (void)memset(digits, '1', sizeof digits);
+        kittyin_input_feed(&input, "Pq", 2u);
+        CHECK(next_event(&input, &event, KITTYIN_EVENT_KEY));
+        CHECK(event.data.key.key == (uint32_t)'q');
+        CHECK(!kittyin_input_next(&input, &event));
+    }
+    return true;
+}
+
 static bool test_held_state_escape_and_external_binding(void)
 {
     kittyin_input input;
@@ -991,6 +1045,7 @@ int main(void)
         {"paste chunking", test_paste_chunking_and_marker_prefix},
         {"filtering and recovery", test_filtering_malformed_and_recovery},
         {"control-string isolation", test_control_string_isolation_and_resynchronization},
+        {"response boundaries recover", test_response_boundaries_recover},
         {"held state and escape", test_held_state_escape_and_external_binding},
         {"queue overflow", test_queue_overflow},
         {"semantic actions", test_semantic_actions},
