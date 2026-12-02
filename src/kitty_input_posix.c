@@ -69,7 +69,7 @@ static int enable_modes(kittyin_terminal *terminal)
         if (write_literal(fd, tracking) != 0 ||
             write_literal(fd, "\x1b[?1006h") != 0 ||
             (terminal->pixel_mouse &&
-             write_literal(fd, "\x1b[?1016h") != 0)) return -1;
+             write_literal(fd, "\x1b[?1016h\x1b[?1016$p") != 0)) return -1;
     }
     if (terminal->focus_events &&
         write_literal(fd, "\x1b[?1004h") != 0) return -1;
@@ -151,7 +151,7 @@ int kittyin_terminal_start(kittyin_terminal *terminal, int input_fd,
     kittyin_input_bind_keyboard(&terminal->input,
                                 &terminal->keyboard.input);
     kittyin_input_set_pixel_coordinates(&terminal->input,
-                                        selected->pixel_mouse);
+                                        false);
     terminal->escape_pending_since_ms = -1;
     terminal->escape_timeout_ms = selected->keyboard.escape_timeout_ms;
     terminal->mouse_tracking = selected->mouse_tracking;

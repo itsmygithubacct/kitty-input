@@ -657,8 +657,15 @@ static bool test_posix_lifecycle(void)
     CHECK(event.data.key.key == (uint32_t)'k');
     CHECK(next_event(&terminal.input, &event, KITTYIN_EVENT_MOUSE));
     CHECK(event.data.mouse.x == 3 && event.data.mouse.y == 4);
+    CHECK(!event.data.mouse.pixel_coordinates);
     CHECK(next_event(&terminal.input, &event, KITTYIN_EVENT_FOCUS));
     CHECK(event.data.focus.focused);
+    static const char reports[] = "\x1b[?1016;1$y\x1b[<131;2;3M\x1b[1;0u";
+    kittyin_input_feed(&terminal.input, reports, sizeof reports - 1);
+    CHECK(next_event(&terminal.input, &event, KITTYIN_EVENT_MOUSE));
+    CHECK(event.data.mouse.pixel_coordinates);
+    CHECK(event.data.mouse.button == 11 && event.data.mouse.action == KITTYIN_MOUSE_PRESS);
+    CHECK(kittyin_input_get_stats(&terminal.input)->malformed_sequences == 1);
 
     CHECK(kittyin_terminal_stop(&terminal) == 0);
     control_count = read_available(master, controls, sizeof controls);

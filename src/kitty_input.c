@@ -65,7 +65,11 @@ static void drain_keyboard(kittyin_input *input)
 
 static void feed_keyboard(kittyin_input *input, const void *bytes, size_t size)
 {
+    const kittykb_stats before = *kittykb_input_get_stats(input->keyboard);
     kittykb_input_feed(input->keyboard, bytes, size);
+    const kittykb_stats *after = kittykb_input_get_stats(input->keyboard);
+    input->stats.malformed_sequences += after->malformed_sequences - before.malformed_sequences;
+    input->stats.ignored_sequences += after->ignored_sequences - before.ignored_sequences;
     drain_keyboard(input);
 }
 
@@ -152,7 +156,7 @@ static bool parse_mouse(const char *sequence, size_t length,
             mouse->button = (uint8_t)(code + 1u);
         if ((values[0] & 32u) != 0u)
             mouse->action = (uint8_t)KITTYIN_MOUSE_MOVE;
-        else if (final == (unsigned char)'m' || code == 3u)
+        else if (final == (unsigned char)'m' || (code == 3u && (values[0] & 128u) == 0))
             mouse->action = (uint8_t)KITTYIN_MOUSE_RELEASE;
         else
             mouse->action = (uint8_t)KITTYIN_MOUSE_PRESS;
@@ -264,6 +268,11 @@ static void handle_csi(kittyin_input *input)
         }
         event.data.mouse.pixel_coordinates = input->pixel_coordinates;
         emit_event(input, &event);
+        return;
+    }
+    if (exact_csi(input->sequence, input->sequence_length, "?1016;1$y") ||
+        exact_csi(input->sequence, input->sequence_length, "?1016;3$y")) {
+        input->pixel_coordinates = true;
         return;
     }
     if (exact_csi(input->sequence, input->sequence_length, "I")) {
