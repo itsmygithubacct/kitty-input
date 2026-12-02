@@ -452,7 +452,15 @@ static void read_gamepad(kittyin_gamepads *gamepads, uint8_t gamepad)
 
     while (device->connected) {
         struct js_event source[32];
-        ssize_t count = read(device->fd, source, sizeof source);
+        const size_t room = KITTYIN_GAMEPAD_EVENT_QUEUE_CAPACITY -
+                            gamepads->event_count;
+        ssize_t count;
+
+        /* Leave unread samples in the device until the caller drains the
+         * queue: dropping one could lose a button release. */
+        if (room == 0u) break;
+        count = read(device->fd, source,
+                     (room < 32u ? room : 32u) * sizeof source[0]);
 
         /* joydev returns as many whole records as fit in the buffer.
          * Anything that is not a positive multiple of the record size

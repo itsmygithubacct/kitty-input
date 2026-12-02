@@ -26,6 +26,7 @@ extern "C" {
 #define KITTYIN_PASTE_CHUNK_CAPACITY 128u
 #define KITTYIN_ACTION_CAPACITY 64u
 #define KITTYIN_ACTION_BINDING_CAPACITY 96u
+#define KITTYIN_ACTION_HELD_KEY_CAPACITY 16u
 #define KITTYIN_GAMEPAD_CAPACITY 4u
 #define KITTYIN_GAMEPAD_ANY UINT8_MAX
 
@@ -134,6 +135,13 @@ typedef struct kittyin_action_binding {
     uint8_t down_gamepads;
 } kittyin_action_binding;
 
+/* Actions a key press selected, so its repeat and release reach the same
+ * actions even after its modifiers change. */
+typedef struct kittyin_action_held_key {
+    uint32_t key;
+    uint64_t actions;
+} kittyin_action_held_key;
+
 typedef struct kittyin_action_state {
     uint32_t held_ms;
     uint32_t next_repeat_ms;
@@ -148,7 +156,9 @@ typedef struct kittyin_action_state {
 typedef struct kittyin_action_map {
     kittyin_action_binding bindings[KITTYIN_ACTION_BINDING_CAPACITY];
     kittyin_action_state actions[KITTYIN_ACTION_CAPACITY];
+    kittyin_action_held_key held_keys[KITTYIN_ACTION_HELD_KEY_CAPACITY];
     size_t binding_count;
+    size_t held_key_count;
     uint32_t repeat_delay_ms;
     uint32_t repeat_interval_ms;
     int16_t axis_dead_zone;
@@ -239,6 +249,8 @@ size_t kittyin_action_map_advance(kittyin_action_map *map,
                                   uint32_t elapsed_ms,
                                   kittyin_action_event *events,
                                   size_t capacity);
+/* Releases every held gamepad action and every action a key press selected
+ * whose release has not arrived; call it on focus loss. */
 size_t kittyin_action_map_release_all(kittyin_action_map *map,
                                       kittyin_action_event *events,
                                       size_t capacity);

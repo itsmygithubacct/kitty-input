@@ -494,6 +494,141 @@ static bool test_action_repeat_bounds_and_source_attribution(void)
     return true;
 }
 
+static bool test_action_key_modifiers_and_release(void)
+{
+    kittyin_action_map map;
+    kittyin_action_event actions[8];
+    kittykb_event key = {0};
+    size_t count;
+
+    kittyin_action_map_init(&map);
+    CHECK(kittyin_action_map_bind_key(&map, 1u, (uint32_t)'w', 0u));
+    CHECK(kittyin_action_map_bind_key(
+        &map, 2u, (uint32_t)'w', KITTYKB_MOD_SHIFT));
+    CHECK(kittyin_action_map_bind_key(
+        &map, 3u, (uint32_t)'k', KITTYKB_MOD_CTRL));
+    CHECK(kittyin_action_map_bind_key(&map, 4u, (uint32_t)'k', 0u));
+
+    /* An enhanced Shift+W report selects only the shifted binding. */
+    key.key = (uint32_t)'w';
+    key.shifted_key = (uint32_t)'W';
+    key.modifiers = KITTYKB_MOD_SHIFT;
+    key.source = (uint8_t)KITTYKB_SOURCE_KITTY;
+    key.action = KITTYKB_ACTION_PRESS;
+    count = kittyin_action_map_key(&map, &key, actions, 8u);
+    CHECK(count == 1u && actions[0].action == 2u);
+    key.modifiers = 0u;
+    key.action = KITTYKB_ACTION_RELEASE;
+    count = kittyin_action_map_key(&map, &key, actions, 8u);
+    CHECK(count == 1u && actions[0].action == 2u &&
+          actions[0].phase == KITTYIN_ACTION_RELEASE);
+
+    /* Lifting Ctrl before K still repeats and releases Ctrl+K, and the
+     * plain K binding sees nothing. */
+    key = (kittykb_event){0};
+    key.key = (uint32_t)'k';
+    key.modifiers = KITTYKB_MOD_CTRL;
+    key.source = (uint8_t)KITTYKB_SOURCE_KITTY;
+    key.action = KITTYKB_ACTION_PRESS;
+    count = kittyin_action_map_key(&map, &key, actions, 8u);
+    CHECK(count == 1u && actions[0].action == 3u);
+    key.modifiers = 0u;
+    key.action = KITTYKB_ACTION_REPEAT;
+    count = kittyin_action_map_key(&map, &key, actions, 8u);
+    CHECK(count == 1u && actions[0].action == 3u &&
+          actions[0].phase == KITTYIN_ACTION_REPEAT);
+    key.action = KITTYKB_ACTION_RELEASE;
+    count = kittyin_action_map_key(&map, &key, actions, 8u);
+    CHECK(count == 1u && actions[0].action == 3u &&
+          actions[0].phase == KITTYIN_ACTION_RELEASE);
+    CHECK(kittyin_action_map_key(&map, &key, actions, 8u) == 0u);
+
+    /* release_all() (focus loss) releases a held key's action once. */
+    key.modifiers = KITTYKB_MOD_CTRL;
+    key.action = KITTYKB_ACTION_PRESS;
+    CHECK(kittyin_action_map_key(&map, &key, actions, 8u) == 1u);
+    count = kittyin_action_map_release_all(&map, actions, 8u);
+    CHECK(count == 1u && actions[0].action == 3u &&
+          actions[0].phase == KITTYIN_ACTION_RELEASE &&
+          actions[0].device == KITTYIN_DEVICE_KEYBOARD);
+    key.modifiers = 0u;
+    key.action = KITTYKB_ACTION_RELEASE;
+    CHECK(kittyin_action_map_key(&map, &key, actions, 8u) == 0u);
+
+    /* Legacy input cannot report Shift separately: uppercase still
+     * selects a plain lowercase binding. */
+    kittyin_action_map_init(&map);
+    CHECK(kittyin_action_map_bind_key(&map, 1u, (uint32_t)'w', 0u));
+    key = (kittykb_event){0};
+    key.key = (uint32_t)'w';
+    key.modifiers = KITTYKB_MOD_SHIFT;
+    key.action = KITTYKB_ACTION_PRESS;
+    count = kittyin_action_map_key(&map, &key, actions, 8u);
+    CHECK(count == 1u && actions[0].action == 1u);
+    return true;
+}
+
+static bool test_gamepad_release_survives_queue_pressure(void)
+{
+#ifdef __linux__
+    kittyin_gamepads gamepads;
+    kittyin_gamepad_event event;
+    kittyin_action_map map;
+    kittyin_action_event actions[4];
+    struct js_event source = {0};
+    int descriptors[2] = {-1, -1};
+    size_t presses = 0u;
+    size_t releases = 0u;
+    size_t index;
+    int64_t now = 0;
+
+    CHECK(pipe(descriptors) == 0);
+    kittyin_gamepads_init(&gamepads);
+    CHECK(kittyin_gamepads_set_directory(
+        &gamepads, "/path-that-does-not-exist"));
+    kittyin_action_map_init(&map);
+    CHECK(kittyin_action_map_bind_gamepad_button(&map, 1u, 0u, 0u));
+    CHECK(kittyin_gamepads_attach_fd(
+        &gamepads, 0u, descriptors[0], "Pressure Pad", 2u, 2u));
+    descriptors[0] = -1;
+
+    source.type = JS_EVENT_BUTTON;
+    source.value = 1;
+    CHECK(write(descriptors[1], &source, sizeof source) ==
+          (ssize_t)sizeof source);
+    source.type = JS_EVENT_AXIS;
+    for (index = 0u; index < KITTYIN_GAMEPAD_EVENT_QUEUE_CAPACITY; ++index) {
+        source.value = (int16_t)index;
+        CHECK(write(descriptors[1], &source, sizeof source) ==
+              (ssize_t)sizeof source);
+    }
+    source.type = JS_EVENT_BUTTON;
+    source.value = 0;
+    CHECK(write(descriptors[1], &source, sizeof source) ==
+          (ssize_t)sizeof source);
+
+    /* Poll and drain as an application loop would. */
+    for (index = 0u; index < 4u; ++index) {
+        kittyin_gamepads_poll(&gamepads, now++);
+        while (kittyin_gamepads_next(&gamepads, &event)) {
+            size_t count = kittyin_action_map_gamepad(
+                &map, &event, actions, 4u);
+
+            for (size_t i = 0u; i < count; ++i) {
+                if (actions[i].phase == KITTYIN_ACTION_PRESS) ++presses;
+                if (actions[i].phase == KITTYIN_ACTION_RELEASE) ++releases;
+            }
+        }
+    }
+    CHECK(presses == 1u && releases == 1u);
+    CHECK(kittyin_gamepads_dropped_events(&gamepads) == 0u);
+    CHECK(kittyin_action_map_advance(&map, 500u, actions, 4u) == 0u);
+    CHECK(close(descriptors[1]) == 0);
+    kittyin_gamepads_close(&gamepads);
+#endif
+    return true;
+}
+
 static bool test_gamepad_lifecycle(void)
 {
 #ifdef __linux__
@@ -577,11 +712,18 @@ static bool test_gamepad_disconnect_survives_overflow(void)
     descriptors[1] = -1;
     kittyin_gamepads_poll(&gamepads, 0);
 
-    for (index = 0u; index < KITTYIN_GAMEPAD_EVENT_QUEUE_CAPACITY; ++index)
+    /* A full queue leaves the end of stream unread rather than evicting a
+     * sample; the disconnect follows once the caller drains the queue. */
+    for (index = 0u; index < KITTYIN_GAMEPAD_EVENT_QUEUE_CAPACITY; ++index) {
         CHECK(kittyin_gamepads_next(&gamepads, &event));
+        CHECK(event.kind == KITTYIN_GAMEPAD_BUTTON);
+    }
+    CHECK(!kittyin_gamepads_next(&gamepads, &event));
+    kittyin_gamepads_poll(&gamepads, 1);
+    CHECK(kittyin_gamepads_next(&gamepads, &event));
     CHECK(event.kind == KITTYIN_GAMEPAD_DISCONNECTED);
     CHECK(!kittyin_gamepads_next(&gamepads, &event));
-    CHECK(kittyin_gamepads_dropped_events(&gamepads) == 1u);
+    CHECK(kittyin_gamepads_dropped_events(&gamepads) == 0u);
     kittyin_gamepads_close(&gamepads);
 #endif
     return true;
@@ -855,6 +997,10 @@ int main(void)
         {"action repeat bounds", test_action_repeat_bounds_and_source_attribution},
         {"gamepad lifecycle", test_gamepad_lifecycle},
         {"disconnect overflow", test_gamepad_disconnect_survives_overflow},
+        {"action modifiers and release",
+         test_action_key_modifiers_and_release},
+        {"gamepad queue pressure",
+         test_gamepad_release_survives_queue_pressure},
         {"POSIX lifecycle", test_posix_lifecycle},
         {"read backpressure", test_posix_read_backpressure}
     };

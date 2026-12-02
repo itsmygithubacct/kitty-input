@@ -588,7 +588,10 @@ static bool action_key_matches(const kittyin_action_binding *binding,
     if (matches) {
         modifiers = key->modifiers & action_modifier_mask();
         if (modifiers == binding->modifiers) return true;
-        return binding->key >= (uint32_t)'a' &&
+        /* Only legacy input folds Shift into an uppercase letter; an
+         * enhanced report says exactly which modifiers were held. */
+        return key->source == (uint8_t)KITTYKB_SOURCE_LEGACY &&
+               binding->key >= (uint32_t)'a' &&
                binding->key <= (uint32_t)'z' &&
                binding->modifiers == 0u &&
                modifiers == KITTYKB_MOD_SHIFT;
@@ -845,6 +848,56 @@ bool kittyin_action_map_set_dead_zone(kittyin_action_map *map,
     return true;
 }
 
+_Static_assert(KITTYIN_ACTION_CAPACITY <= 64u,
+               "held-key action sets are 64-bit masks");
+
+static size_t find_held_key(const kittyin_action_map *map, uint32_t key)
+{
+    size_t index;
+
+    for (index = 0u; index < map->held_key_count; ++index)
+        if (map->held_keys[index].key == key) return index;
+    return SIZE_MAX;
+}
+
+static void forget_held_key(kittyin_action_map *map, size_t index)
+{
+    (void)memmove(&map->held_keys[index], &map->held_keys[index + 1u],
+                  (map->held_key_count - index - 1u) *
+                      sizeof map->held_keys[0]);
+    --map->held_key_count;
+}
+
+/* Terminals without release reports never clear an entry, so the oldest
+ * gives way when the table is full. */
+static void remember_held_key(kittyin_action_map *map, uint32_t key,
+                              uint64_t actions)
+{
+    size_t index = find_held_key(map, key);
+
+    if (index != SIZE_MAX) forget_held_key(map, index);
+    if (actions == 0u) return;
+    if (map->held_key_count == KITTYIN_ACTION_HELD_KEY_CAPACITY)
+        forget_held_key(map, 0u);
+    map->held_keys[map->held_key_count++] =
+        (kittyin_action_held_key){key, actions};
+}
+
+static size_t append_key_actions(kittyin_action_event *events,
+                                 size_t capacity, size_t count,
+                                 uint64_t actions,
+                                 kittyin_action_phase phase)
+{
+    uint16_t action;
+
+    for (action = 0u; action < KITTYIN_ACTION_CAPACITY; ++action)
+        if ((actions & (UINT64_C(1) << action)) != 0u)
+            count = append_action_event(
+                events, capacity, count, action, phase,
+                KITTYIN_DEVICE_KEYBOARD, KITTYIN_GAMEPAD_ANY);
+    return count;
+}
+
 size_t kittyin_action_map_key(kittyin_action_map *map,
                               const kittykb_event *key,
                               kittyin_action_event *events,
@@ -853,6 +906,7 @@ size_t kittyin_action_map_key(kittyin_action_map *map,
     bool emitted[KITTYIN_ACTION_CAPACITY] = {false};
     bool matched = false;
     kittyin_action_phase phase;
+    uint64_t selected = 0u;
     size_t count = 0u;
     size_t index;
 
@@ -866,6 +920,24 @@ size_t kittyin_action_map_key(kittyin_action_map *map,
         phase = KITTYIN_ACTION_RELEASE;
     else
         return 0u;
+    /* Repeat and release follow the press's actions, not the modifiers
+     * held now: lifting Ctrl before K must still release Ctrl+K.  A
+     * release with no recorded press (or one release_all() already
+     * released) releases nothing. */
+    index = phase == KITTYIN_ACTION_PRESS ?
+        SIZE_MAX : find_held_key(map, key->key);
+    if (index != SIZE_MAX) {
+        const uint64_t actions = map->held_keys[index].actions;
+
+        if (phase == KITTYIN_ACTION_RELEASE) {
+            forget_held_key(map, index);
+        } else {
+            map->active_device = (uint8_t)KITTYIN_DEVICE_KEYBOARD;
+            map->active_gamepad = KITTYIN_GAMEPAD_ANY;
+        }
+        return append_key_actions(events, capacity, 0u, actions, phase);
+    }
+    if (phase == KITTYIN_ACTION_RELEASE) return 0u;
     for (index = 0u; index < map->binding_count; ++index) {
         const kittyin_action_binding *binding = &map->bindings[index];
 
@@ -874,10 +946,13 @@ size_t kittyin_action_map_key(kittyin_action_map *map,
             !action_key_matches(binding, key)) continue;
         matched = true;
         emitted[binding->action] = true;
+        selected |= UINT64_C(1) << binding->action;
         count = append_action_event(
             events, capacity, count, binding->action, phase,
             KITTYIN_DEVICE_KEYBOARD, KITTYIN_GAMEPAD_ANY);
     }
+    if (phase == KITTYIN_ACTION_PRESS)
+        remember_held_key(map, key->key, selected);
     if (matched && phase != KITTYIN_ACTION_RELEASE) {
         map->active_device = (uint8_t)KITTYIN_DEVICE_KEYBOARD;
         map->active_gamepad = KITTYIN_GAMEPAD_ANY;
@@ -1065,6 +1140,11 @@ size_t kittyin_action_map_release_all(kittyin_action_map *map,
                     map, binding, gamepad, false,
                     events, capacity, count);
     }
+    for (index = 0u; index < map->held_key_count; ++index)
+        count = append_key_actions(events, capacity, count,
+                                   map->held_keys[index].actions,
+                                   KITTYIN_ACTION_RELEASE);
+    map->held_key_count = 0u;
     return count;
 }
 

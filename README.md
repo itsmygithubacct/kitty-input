@@ -123,9 +123,14 @@ another connected controller or the keyboard.
 
 Legacy uppercase letters match their lowercase no-modifier bindings, and raw
 C0 encodings such as byte `0x03` match the equivalent `Ctrl+C` semantic
-binding. Initial Linux joystick snapshots establish no actions; only later
-changes synthesize presses. `kittyin_gamepads_attach_fd()` takes ownership of
-a successful descriptor attachment and makes it nonblocking and close-on-exec.
+binding. Enhanced keyboard reports match modifiers exactly. A key's repeat and
+release reach the actions its press selected, even if a modifier was lifted
+first; `kittyin_action_map_release_all()` also releases those keys, so call it
+on focus loss. Initial Linux joystick snapshots establish no actions; only
+later changes synthesize presses. When the event queue is full, polling leaves
+further samples in the device until the caller drains it, so no release is
+dropped. `kittyin_gamepads_attach_fd()` takes ownership of a successful
+descriptor attachment and makes it nonblocking and close-on-exec.
 
 Action output functions return the number actually stored, never more than
 the supplied capacity. State transitions still occur when capacity is zero or
