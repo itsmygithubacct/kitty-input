@@ -19,7 +19,7 @@ extern "C" {
 
 #define KITTYIN_VERSION_MAJOR 0
 #define KITTYIN_VERSION_MINOR 2
-#define KITTYIN_VERSION_PATCH 1
+#define KITTYIN_VERSION_PATCH 2
 
 #define KITTYIN_EVENT_QUEUE_CAPACITY 128u
 #define KITTYIN_SEQUENCE_CAPACITY 256u
@@ -245,6 +245,62 @@ size_t kittyin_action_map_release_all(kittyin_action_map *map,
 kittyin_device_kind
 kittyin_action_map_active_device(const kittyin_action_map *map);
 uint8_t kittyin_action_map_active_gamepad(const kittyin_action_map *map);
+
+/*
+ * Named Linux joystick controls. Raw js numbers differ by device; these
+ * names are positions. KITTYIN_PAD_ABSENT means the layout does not
+ * advertise that control. Unknown device names use the xpad layout.
+ */
+#define KITTYIN_PAD_ABSENT (-1)
+
+typedef enum kittyin_pad_button {
+    KITTYIN_PAD_SOUTH = 0,
+    KITTYIN_PAD_EAST = 1,
+    KITTYIN_PAD_WEST = 2,
+    KITTYIN_PAD_NORTH = 3,
+    KITTYIN_PAD_LB = 4,
+    KITTYIN_PAD_RB = 5,
+    KITTYIN_PAD_BACK = 6,
+    KITTYIN_PAD_START = 7,
+    KITTYIN_PAD_GUIDE = 8,
+    KITTYIN_PAD_LS = 9,
+    KITTYIN_PAD_RS = 10,
+    KITTYIN_PAD_BUTTON_COUNT = 11
+} kittyin_pad_button;
+
+typedef enum kittyin_pad_axis {
+    KITTYIN_PAD_LX = 0,
+    KITTYIN_PAD_LY = 1,
+    KITTYIN_PAD_LT = 2,
+    KITTYIN_PAD_RX = 3,
+    KITTYIN_PAD_RY = 4,
+    KITTYIN_PAD_RT = 5,
+    KITTYIN_PAD_DPAD_X = 6,
+    KITTYIN_PAD_DPAD_Y = 7,
+    KITTYIN_PAD_AXIS_COUNT = 8
+} kittyin_pad_axis;
+
+typedef struct kittyin_pad_layout {
+    const char *id;
+    int8_t button[KITTYIN_PAD_BUTTON_COUNT];
+    int8_t axis[KITTYIN_PAD_AXIS_COUNT];
+} kittyin_pad_layout;
+
+/* Never NULL. A null or unknown name returns the xpad layout. */
+const kittyin_pad_layout *kittyin_pad_layout_for_name(const char *device_name);
+int kittyin_pad_button_index(const kittyin_pad_layout *layout,
+                             kittyin_pad_button button);
+int kittyin_pad_axis_index(const kittyin_pad_layout *layout,
+                           kittyin_pad_axis axis);
+/* Named control for a raw js number, or KITTYIN_PAD_ABSENT. */
+int kittyin_pad_button_from_raw(const kittyin_pad_layout *layout, int raw);
+int kittyin_pad_axis_from_raw(const kittyin_pad_layout *layout, int raw);
+/*
+ * Raw js number restated in xpad numbering, or KITTYIN_PAD_ABSENT when
+ * this layout has no such control. Identity for the xpad layout.
+ */
+int kittyin_pad_canonical_button(const kittyin_pad_layout *layout, int raw);
+int kittyin_pad_canonical_axis(const kittyin_pad_layout *layout, int raw);
 
 #ifdef __cplusplus
 }

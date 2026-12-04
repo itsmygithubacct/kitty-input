@@ -494,6 +494,171 @@ static bool test_action_repeat_bounds_and_source_attribution(void)
     return true;
 }
 
+static bool expect_layout(const char *name, const char *id,
+                          int south, int east, int west, int north,
+                          int lb, int back, int lt, int rx, int dpad_x)
+{
+    const kittyin_pad_layout *layout = kittyin_pad_layout_for_name(name);
+
+    CHECK(layout != NULL);
+    CHECK(strcmp(layout->id, id) == 0);
+    CHECK(kittyin_pad_button_index(layout, KITTYIN_PAD_SOUTH) == south);
+    CHECK(kittyin_pad_button_index(layout, KITTYIN_PAD_EAST) == east);
+    CHECK(kittyin_pad_button_index(layout, KITTYIN_PAD_WEST) == west);
+    CHECK(kittyin_pad_button_index(layout, KITTYIN_PAD_NORTH) == north);
+    CHECK(kittyin_pad_button_index(layout, KITTYIN_PAD_LB) == lb);
+    CHECK(kittyin_pad_button_index(layout, KITTYIN_PAD_BACK) == back);
+    CHECK(kittyin_pad_axis_index(layout, KITTYIN_PAD_LT) == lt);
+    CHECK(kittyin_pad_axis_index(layout, KITTYIN_PAD_RX) == rx);
+    CHECK(kittyin_pad_axis_index(layout, KITTYIN_PAD_DPAD_X) == dpad_x);
+    return true;
+}
+
+static bool test_pad_layout_names(void)
+{
+    const kittyin_pad_layout *xpad = kittyin_pad_layout_for_name(NULL);
+    const kittyin_pad_layout *dualsense;
+    int button;
+
+    CHECK(expect_layout(NULL, "xpad", 0, 1, 2, 3, 4, 6, 2, 3, 6));
+    CHECK(expect_layout("", "xpad", 0, 1, 2, 3, 4, 6, 2, 3, 6));
+    CHECK(expect_layout("unknown arcade pad", "xpad",
+                        0, 1, 2, 3, 4, 6, 2, 3, 6));
+    CHECK(expect_layout("Microsoft X-Box 360 pad", "xpad",
+                        0, 1, 2, 3, 4, 6, 2, 3, 6));
+    CHECK(expect_layout("Microsoft X-Box 360 pad v2", "xpad",
+                        0, 1, 2, 3, 4, 6, 2, 3, 6));
+    CHECK(expect_layout("Microsoft X-Box One S pad", "xpad",
+                        0, 1, 2, 3, 4, 6, 2, 3, 6));
+    CHECK(expect_layout("Microsoft Xbox Series S|X Controller", "xpad",
+                        0, 1, 2, 3, 4, 6, 2, 3, 6));
+    CHECK(expect_layout("Generic X-Box pad", "xpad",
+                        0, 1, 2, 3, 4, 6, 2, 3, 6));
+    CHECK(expect_layout("Xbox 360 Wireless Receiver (XBOX)", "xpad",
+                        0, 1, 2, 3, 4, 6, 2, 3, 6));
+    CHECK(expect_layout("Microsoft X-Box pad v1 (US)", "xpad-classic",
+                        0, 1, 3, 4, KITTYIN_PAD_ABSENT, 6, 2, 3, 6));
+    CHECK(expect_layout("Microsoft Xbox Controller S v2", "xpad-classic",
+                        0, 1, 3, 4, KITTYIN_PAD_ABSENT, 6, 2, 3, 6));
+    CHECK(expect_layout("8BitDo Pro 2 Wired Controller", "xpad",
+                        0, 1, 2, 3, 4, 6, 2, 3, 6));
+    CHECK(expect_layout("8BitDo Pro 2 Wired Controller fox Xbox", "xpad",
+                        0, 1, 2, 3, 4, 6, 2, 3, 6));
+    CHECK(expect_layout("8BitDo Ultimate 2C Wireless Controller", "xpad",
+                        0, 1, 2, 3, 4, 6, 2, 3, 6));
+    CHECK(expect_layout(
+        "Sony Interactive Entertainment DualSense Wireless Controller",
+        "playstation", 0, 1, 3, 2, 4, 8, 2, 3, 6));
+    CHECK(expect_layout(
+        "Sony Interactive Entertainment DualSense Edge Wireless Controller",
+        "playstation", 0, 1, 3, 2, 4, 8, 2, 3, 6));
+    CHECK(expect_layout(
+        "Sony Interactive Entertainment Wireless Controller",
+        "playstation", 0, 1, 3, 2, 4, 8, 2, 3, 6));
+    CHECK(expect_layout(
+        "Sony Computer Entertainment Wireless Controller",
+        "playstation", 0, 1, 3, 2, 4, 8, 2, 3, 6));
+    CHECK(expect_layout("Pro Controller", "switch-pro",
+                        0, 1, 3, 2, 5, 9, KITTYIN_PAD_ABSENT, 2, 4));
+    CHECK(expect_layout("Nintendo Switch Pro Controller", "switch-pro",
+                        0, 1, 3, 2, 5, 9, KITTYIN_PAD_ABSENT, 2, 4));
+    /* Shorter than the XInput table names, so this is Switch mode. */
+    CHECK(expect_layout("8BitDo Pro 2", "switch-pro",
+                        0, 1, 3, 2, 5, 9, KITTYIN_PAD_ABSENT, 2, 4));
+    CHECK(expect_layout("8Bitdo SN30 Pro", "switch-pro",
+                        0, 1, 3, 2, 5, 9, KITTYIN_PAD_ABSENT, 2, 4));
+
+    dualsense = kittyin_pad_layout_for_name(
+        "Sony Interactive Entertainment DualSense Wireless Controller");
+    /* Triangle is raw 2 and north; xpad numbers north as 3. */
+    CHECK(kittyin_pad_button_from_raw(dualsense, 2) == KITTYIN_PAD_NORTH);
+    CHECK(kittyin_pad_canonical_button(dualsense, 2) == 3);
+    CHECK(kittyin_pad_button_from_raw(dualsense, 3) == KITTYIN_PAD_WEST);
+    CHECK(kittyin_pad_canonical_button(dualsense, 3) == 2);
+    CHECK(kittyin_pad_canonical_button(dualsense, 6) == KITTYIN_PAD_ABSENT);
+    CHECK(kittyin_pad_axis_from_raw(dualsense, 2) == KITTYIN_PAD_LT);
+    CHECK(kittyin_pad_canonical_axis(dualsense, 5) == 5);
+    CHECK(kittyin_pad_canonical_button(xpad, 2) == 2);
+    CHECK(kittyin_pad_canonical_axis(xpad, 7) == 7);
+    CHECK(kittyin_pad_button_index(NULL, KITTYIN_PAD_GUIDE) == 8);
+    CHECK(kittyin_pad_button_index(xpad, (kittyin_pad_button)99) ==
+          KITTYIN_PAD_ABSENT);
+    CHECK(kittyin_pad_axis_from_raw(
+              kittyin_pad_layout_for_name("Pro Controller"), 2) ==
+          KITTYIN_PAD_RX);
+    CHECK(kittyin_pad_canonical_axis(
+              kittyin_pad_layout_for_name("Pro Controller"), 4) == 6);
+    CHECK(kittyin_pad_canonical_button(
+              kittyin_pad_layout_for_name("Pro Controller"), 5) == 4);
+    for (button = 0; button < 11; ++button) {
+        CHECK(kittyin_pad_canonical_button(xpad, button) == button);
+    }
+    return true;
+}
+
+#ifdef __linux__
+static bool pad_event(const char *name, uint8_t type, uint8_t number,
+                      int16_t value, kittyin_gamepad_event *event)
+{
+    kittyin_gamepads gamepads;
+    kittyin_gamepad_event connected;
+    struct js_event source = {0};
+    int descriptors[2] = {-1, -1};
+
+    CHECK(pipe(descriptors) == 0);
+    kittyin_gamepads_init(&gamepads);
+    CHECK(kittyin_gamepads_set_directory(
+        &gamepads, "/path-that-does-not-exist"));
+    CHECK(kittyin_gamepads_attach_fd(
+        &gamepads, 0u, descriptors[0], name, 8u, 16u));
+    descriptors[0] = -1;
+    CHECK(kittyin_gamepads_next(&gamepads, &connected));
+    CHECK(strcmp(gamepads.devices[0].name, name) == 0);
+    source.type = type;
+    source.number = number;
+    source.value = value;
+    CHECK(write(descriptors[1], &source, sizeof source) ==
+          (ssize_t)sizeof source);
+    CHECK(close(descriptors[1]) == 0);
+    kittyin_gamepads_poll(&gamepads, 0);
+    CHECK(kittyin_gamepads_next(&gamepads, event));
+    kittyin_gamepads_close(&gamepads);
+    return true;
+}
+#endif
+
+static bool test_pad_layout_events(void)
+{
+#ifdef __linux__
+    kittyin_gamepad_event event;
+    const kittyin_pad_layout *layout;
+    const char *name =
+        "Sony Interactive Entertainment DualSense Wireless Controller";
+
+    CHECK(pad_event(name, JS_EVENT_BUTTON, 3u, 1, &event));
+    CHECK(event.kind == KITTYIN_GAMEPAD_BUTTON);
+    CHECK(event.control == 3u && event.value == 1);
+    layout = kittyin_pad_layout_for_name(name);
+    CHECK(kittyin_pad_button_from_raw(layout, (int)event.control) ==
+          KITTYIN_PAD_WEST);
+    CHECK(kittyin_pad_canonical_button(layout, (int)event.control) == 2);
+
+    CHECK(pad_event("Pro Controller", JS_EVENT_AXIS, 4u, -32767, &event));
+    CHECK(event.kind == KITTYIN_GAMEPAD_AXIS);
+    CHECK(event.control == 4u);
+    layout = kittyin_pad_layout_for_name("Pro Controller");
+    CHECK(kittyin_pad_axis_from_raw(layout, (int)event.control) ==
+          KITTYIN_PAD_DPAD_X);
+    CHECK(kittyin_pad_canonical_axis(layout, (int)event.control) == 6);
+
+    CHECK(pad_event("Microsoft X-Box 360 pad", JS_EVENT_BUTTON, 0u, 1,
+                    &event));
+    layout = kittyin_pad_layout_for_name("Microsoft X-Box 360 pad");
+    CHECK(kittyin_pad_canonical_button(layout, (int)event.control) == 0);
+#endif
+    return true;
+}
+
 static bool test_gamepad_lifecycle(void)
 {
 #ifdef __linux__
@@ -846,6 +1011,8 @@ int main(void)
         {"queue overflow", test_queue_overflow},
         {"semantic actions", test_semantic_actions},
         {"action repeat bounds", test_action_repeat_bounds_and_source_attribution},
+        {"pad layout names", test_pad_layout_names},
+        {"pad layout events", test_pad_layout_events},
         {"gamepad lifecycle", test_gamepad_lifecycle},
         {"disconnect overflow", test_gamepad_disconnect_survives_overflow},
         {"POSIX lifecycle", test_posix_lifecycle},

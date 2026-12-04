@@ -25,7 +25,8 @@ at first boot.
 - Maps keys, gamepad buttons and directional axes to consumer-defined actions,
   with rebinding, dead zones, held-action repeat and active-device tracking.
 - Discovers Linux joysticks (`/dev/input/js0` to `js3`) without blocking,
-  including connect and disconnect.
+  including connect and disconnect. A name-keyed layout maps raw `js`
+  numbers onto face-button, bumper and axis positions; xpad is the fallback.
 - Bundles the [kitty-keyboard](third_party/kitty_keyboard/) decoder; one static
   or shared library contains both layers.
 

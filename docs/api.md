@@ -119,5 +119,15 @@ room for their maximum simultaneously matching actions.
 - held-key state is reported only after release-capable Kitty flags are known
 - safe reuse with an externally owned `kittykb_input`
 
-The public API is versioned as `0.2.1` through `KITTYIN_VERSION_*`. The bundled
+Joystick reports stay raw `js` numbers. `kittyin_pad_layout_for_name()`
+selects a layout from the device name (`kittyin_gamepad_device.name`, the
+string `JSIOCGNAME` returns) and maps those numbers onto named positions:
+face buttons south/east/west/north, LB/RB, back/start/guide, the stick
+clicks, and the axes LX/LY/LT, RX/RY/RT, d-pad X/Y. An unknown name, and a
+null layout pointer, use the xpad map. `kittyin_pad_canonical_button()` and
+`kittyin_pad_canonical_axis()` restate a raw number in that xpad numbering
+so an existing xpad binding keeps working. A control the device does not
+advertise is `KITTYIN_PAD_ABSENT`.
+
+The public API is versioned as `0.2.2` through `KITTYIN_VERSION_*`. The bundled
 keyboard component is versioned as `0.1.1` through `KITTYKB_VERSION_*`.
