@@ -305,6 +305,18 @@ int kittyin_terminal_stop(kittyin_terminal *terminal)
     return 0;
 }
 
+/* The normal writer polls for space. Emergency cleanup may run in a
+ * signal handler, so stop on a full descriptor instead of waiting. */
+static void emergency_write(int fd, const char *bytes, size_t size)
+{
+    size_t sent = 0u;
+    while (sent < size) {
+        ssize_t count = write(fd, bytes + sent, size - sent);
+        if (count > 0) sent += (size_t)count;
+        else if (count >= 0 || errno != EINTR) break;
+    }
+}
+
 void kittyin_terminal_emergency_restore(const kittyin_terminal *terminal)
 {
     static const char keyboard_pop[] = "\x1b[<u";
@@ -312,12 +324,12 @@ void kittyin_terminal_emergency_restore(const kittyin_terminal *terminal)
     if (terminal != NULL && terminal->active &&
         terminal->keyboard.output_fd >= 0 && claim_restore(terminal)) {
         if (terminal->mode_restore_length > 0u)
-            (void)write(terminal->keyboard.output_fd,
-                        terminal->mode_restore,
-                        terminal->mode_restore_length);
+            emergency_write(terminal->keyboard.output_fd,
+                            terminal->mode_restore,
+                            terminal->mode_restore_length);
         if (terminal->keyboard.keyboard_mode_pushed)
-            (void)write(terminal->keyboard.output_fd, keyboard_pop,
-                        sizeof keyboard_pop - 1u);
+            emergency_write(terminal->keyboard.output_fd, keyboard_pop,
+                            sizeof keyboard_pop - 1u);
     }
 }
 
